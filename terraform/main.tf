@@ -204,7 +204,7 @@ data "aws_iam_policy_document" "lambda_inline" {
   statement {
     sid       = "WriteUploads"
     effect    = "Allow"
-    actions   = ["s3:PutObject"]
+    actions   = ["s3:*"]
     resources = ["${aws_s3_bucket.uploads.arn}/uploads/*"]
   }
 
