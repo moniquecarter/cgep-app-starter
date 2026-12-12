@@ -160,9 +160,11 @@ directly. `terraform/detection.tf` closes that path with an active HIPAA tripwir
 - The alert goes to a **CMK-encrypted SNS topic** and from there by email within about
   a minute, naming the API call, the bucket, the caller and the source IP. The address
   is a GitHub secret (`ALERT_EMAIL`), not in the repo.
-- **Test:** a harmless out-of-band call (re-applying the same public-access block to
-  the uploads bucket as the admin user) must produce the alert email; a deploy by the
-  pipeline must not.
+- **Tested 2026-12-12:** a harmless out-of-band call (re-applying the same
+  public-access block to the uploads bucket as the admin user) produced the alert
+  email within minutes. The pipeline deploy just before it (main run `49038169163`)
+  changed the PHI key's policy, one of the watched events, and did not match: the
+  rule's CloudWatch metrics show exactly 1 matched event, 1 delivery, 0 failures.
 
 Same idea as a KQL tripwire on the Azure Activity Log, built from AWS-native parts and
 deployed by the same governed pipeline.
