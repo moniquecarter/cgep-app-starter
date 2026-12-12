@@ -40,3 +40,9 @@ variable "vault_break_glass_user" {
   description = "IAM user name allowed to bypass vault retention or delete the vault (besides the account root)."
   default     = "bob-the-builder"
 }
+
+variable "state_bucket" {
+  type        = string
+  description = "Terraform state bucket created by bootstrap/ (same name as in backend.tf). CloudTrail records data events on it."
+  default     = "acme-health-intake-tfstate-b8049396"
+}

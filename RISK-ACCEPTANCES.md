@@ -24,7 +24,7 @@ the security officer (HIPAA 164.308(a)(2)) signs each entry.
 | ID | Check | Severity | Resource | Rating | Owner | Accepted | Review by |
 |---|---|---|---|---|---|---|---|
 | RA-001 | AWS-0066 Lambda without X-Ray tracing | Low | `aws_lambda_function.intake` | 1 × 2 = 2 | @moniquecarter | 2026-12-12 | 2027-03-12 |
-| RA-002 | AWS-0089 S3 server access logging off | Low | `aws_s3_bucket.uploads`, `aws_s3_bucket.vault` | 1 × 2 = 2 | @moniquecarter | 2026-12-12 | 2027-03-12 |
+| RA-002 | AWS-0089 S3 server access logging off | Low | `aws_s3_bucket.uploads`, `aws_s3_bucket.vault`, `aws_s3_bucket.state` (bootstrap) | 1 × 2 = 2 | @moniquecarter | 2026-12-12 | 2027-03-12 |
 | RA-003 | AWS-0089 / AWS-0163 access logging off on the CloudTrail bucket | Low | `aws_s3_bucket.trail` | 1 × 2 = 2 | @moniquecarter | 2026-12-12 | 2027-03-12 |
 
 ---
@@ -58,9 +58,10 @@ services or a latency objective that needs tracing.
 ## RA-002: S3 server access logging off on the uploads and evidence vault buckets
 
 **Finding.** The uploads bucket and the evidence vault have no S3 server access logging
-(Trivy AWS-0089). The vault was added to this acceptance on 2026-12-12.
+(Trivy AWS-0089). The vault and the Terraform state bucket (`bootstrap/`) were added to this
+acceptance on 2026-12-12.
 
-**Why it isn't fixed: covered by a stronger control.** Access to both buckets is recorded by
+**Why it isn't fixed: covered by a stronger control.** Access to all three buckets is recorded by
 CloudTrail **data events** for every object read and write
 (`hardening-cloudtrail.tf`). Data events carry the caller's IAM identity, are encrypted
 with Acme's key, and are protected by log file validation. S3 server access logs are
