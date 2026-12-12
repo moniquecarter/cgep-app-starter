@@ -1,80 +1,66 @@
-# cgep-app-starter
+# Acme Health intake API: HIPAA-governed
 
-> Patient Intake API for "Acme Health". The deliberately-flawed workload your **CGE-P capstone** wraps with GRC controls.
+CGE-P capstone. A fork of [`cgep-app-starter`](https://github.com/GRCEngClub/cgep-app-starter)
+(the patient intake API: API Gateway, Lambda, DynamoDB, S3), hardened before its first
+deploy and wrapped in a pipeline that proves, on every change, that it still meets the
+**HIPAA Security Rule**.
 
-## What this is
-
-A minimal AWS workload: VPC, Lambda, API Gateway, DynamoDB, S3. It ingests patient intake submissions over HTTPS. Think of it as a system you have just inherited from an engineering team and been asked to make audit-defensible.
-
-This repository ships **non-compliant on purpose**. Your job in the capstone is not to rewrite this app. Your job is to wrap it with the four CGE-P layers (Terraform GRC baseline, Rego policies, GitHub Actions evidence pipeline, OSCAL component) so the same workload becomes audit-defensible against HIPAA, SOC 2, and CMMC L2.
-
-## The deploy gate
-
-If you cannot deploy this starter, you cannot pass the capstone. Real GRC engineers inherit working systems. Step zero is making the system run.
-
-```bash
-git clone https://github.com/GRCEngClub/cgep-app-starter
-cd cgep-app-starter
-
-# Confirm you're authenticated to the right account:
-make creds AWS_PROFILE=<your-sandbox-profile>
-
-make deploy AWS_PROFILE=<your-sandbox-profile>
-make test    AWS_PROFILE=<your-sandbox-profile>
-```
-
-> **AWS SSO note:** if your profile is SSO-based, Terraform's AWS provider can fail to read it directly with `failed to find SSO session section`. The Makefile's `eval $(aws configure export-credentials)` pattern handles this. If you're running `terraform` commands by hand, do the same export first.
-
-Expected output of `make test`:
-
-```json
-{
-    "submission_id": "f1e3...",
-    "status": "received"
-}
-```
-
-When you're done exploring: `make destroy`.
-
-## What you build on top
-
-Fork the repo into your own `cgep-capstone` and add:
-
-1. **Layer 1 — GRC baseline (Terraform).** KMS keys, an S3 evidence vault with Object Lock, a CloudTrail trail. Bring this starter's data stores under your CMK.
-2. **Layer 2 — OPA policy suite (Rego).** Five or more policies that catch the named gaps in [GAPS.md](GAPS.md). Each policy maps to at least one control from the framework you choose.
-3. **Layer 3 — GitHub Actions pipeline.** Plan → Conftest gate → apply → Cosign sign → upload to vault.
-4. **Layer 4 — OSCAL component.** A `component-definition.json` describing how your governed system implements its controls.
-
-Full brief: `docs/labs/07_01_capstone_brief.md` in the course content repo.
-
-## Framework mapping is required
-
-Your capstone must declare a primary framework: **HIPAA Security Rule**, **SOC 2 Trust Services Criteria**, or **CMMC Level 2**. Every policy carries at least one control ID from your chosen framework. Your OSCAL component's `control-implementations` reference your framework's catalog.
-
-A starter mapping is in [FRAMEWORKS.md](FRAMEWORKS.md). It is not the only valid mapping. You're expected to defend yours.
-
-## Cost
-
-Roughly $0 if destroyed within an hour. Lambda + API Gateway + DynamoDB + S3 are all pay-per-use, and an empty deployment generates no traffic. CloudTrail (which you add) costs cents.
+| | |
+|---|---|
+| Framework | HIPAA Security Rule (45 CFR 164 Subpart C) |
+| Region | us-east-2 (the only region the account's SCP allows) |
+| Reasoning | [`WRITEUP.md`](WRITEUP.md) |
+| Control map | [`COMPLIANCE.md`](COMPLIANCE.md) · [`oscal/`](oscal/) |
+| Accepted risks | [`RISK-ACCEPTANCES.md`](RISK-ACCEPTANCES.md) |
+| Starter docs | [`WORKLOAD.md`](WORKLOAD.md) · [`GAPS.md`](GAPS.md) · [`FRAMEWORKS.md`](FRAMEWORKS.md) |
 
 ## Layout
 
+| Path | What |
+|---|---|
+| `terraform/` | The starter's workload with its 8 gaps closed in place, plus KMS, CloudTrail, the Object Lock evidence vault and a network ACL. State in S3. |
+| `bootstrap/` | Applied once by hand: state bucket, GitHub OIDC, the plan and deploy roles, account S3 public-access block. Outside the pipeline on purpose. |
+| `policies/` | 7 HIPAA Rego policies, one per gap, with tests in `policies/tests/` |
+| `scripts/` | `policy-gate.sh`, `capture-evidence.sh`, `verify-evidence.sh` |
+| `.github/workflows/grc-gate.yml` | Plan → policy check → apply (main only) → sign → upload |
+| `oscal/` | Trestle workspace: HIPAA catalog, profile, component definition. Checklist copy at `oscal/components/acme-health-intake.json` |
+
+## Verify
+
+**Without AWS access** (from the repo root):
+
+```bash
+opa test ./policies -v                      # 29 tests pass
+(cd oscal && trestle validate -a)           # 4 x VALID
 ```
-cgep-app-starter/
-├── README.md            # this file
-├── WORKLOAD.md          # what the API does
-├── GAPS.md              # the named flaws your policies must catch
-├── FRAMEWORKS.md        # HIPAA / SOC 2 / CMMC mapping primer
-├── Makefile             # make deploy | test | destroy
-├── terraform/
-│   ├── main.tf
-│   ├── variables.tf
-│   ├── outputs.tf
-│   └── lambda/handler.py
-└── test/
-    └── intake.sh
+
+**The gate in history:**
+
+- Green PR: [#4](https://github.com/moniquecarter/cgep-app-starter/pull/4), merged
+- Red PR: [#5](https://github.com/moniquecarter/cgep-app-starter/pull/5) reintroduces
+  GAP-07 (`s3:*`); the HIPAA policy gate fails and merging is blocked, for admins too
+
+**Signed evidence** (needs read access to the vault, see below):
+
+```bash
+export AWS_DEFAULT_REGION=us-east-2
+bash scripts/verify-evidence.sh 49022216453 --vault acme-health-intake-evidence-vault-f2492a66
 ```
+
+Expected last line: `CHAIN INTACT for run 49022216453`. The script recomputes the
+SHA-256, verifies the Cosign signature against the public Sigstore log (identity pinned
+to this repository's `grc-gate.yml`) and checks that Object Lock retention is active.
+Any later run ID from the Actions tab works the same way.
+
+**Vault access.** The vault is private: bundles contain the Terraform plan, which holds
+account details. Contact the repo owner for time-limited read-only access, or for a
+live walkthrough of the verification.
+
+## Deploying
+
+Changes go through a pull request; the pipeline applies on merge to `main`. Applies
+belong to the pipeline, not to a laptop.
 
 ## License
 
-MIT. Fork freely. Submissions remain learners' own work.
+MIT, as the starter. Submissions remain learners' own work.
