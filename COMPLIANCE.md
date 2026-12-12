@@ -18,10 +18,10 @@ produces the same kind of bundle.
 | 164.312(e)(1) | Transmission security | Implemented | TLS-only bucket policies; Lambda `vpc_config` in private subnets; S3 + DynamoDB gateway endpoints; security group (HTTPS to endpoints only); `aws_default_network_acl.main` | `hipaa_312e1_s3_tls_only`, `hipaa_312e1_lambda_in_vpc` | 03, 05 | SC-8, SC-7 |
 | 164.308(a)(7) | Contingency plan | Implemented | Versioning on uploads and vault; DynamoDB point-in-time recovery | `hipaa_308a7_s3_versioning` | 04 | CP-9 |
 | 164.312(a)(1) | Access control | Implemented | Least-privilege Lambda role (`aws_iam_policy_document.lambda_inline`); pipeline roles split plan / deploy (`bootstrap/oidc.tf`); account S3 public-access block (`bootstrap/account.tf`) | `hipaa_312a1_iam_least_privilege` | 07 | AC-6, AC-3 |
-| 164.312(b) | Audit controls | Implemented | CloudTrail (multi-region, log file validation, CMK, data events on uploads, vault, state); API access logs; VPC flow logs; Lambda logs; all 365 days; API throttling | `hipaa_312b_api_logging_throttling` | 08 | AU-2, AU-12, AU-9 |
+| 164.312(b) | Audit controls | Implemented | CloudTrail (multi-region, log file validation, CMK, data events on uploads, vault, state); API access logs; VPC flow logs; Lambda logs; all 365 days; API throttling; **HIPAA tripwire** (`aws_cloudwatch_event_rule.hipaa_tripwire` → CMK-encrypted SNS → email) | `hipaa_312b_api_logging_throttling` | 08 | AU-2, AU-12, AU-9 |
 | 164.312(c)(1) | Integrity | Implemented | Evidence vault with Object Lock (GOVERNANCE, 90 days) and break-glass policy; Cosign signing; CloudTrail log file validation | Pipeline: evidence signed on every run | – | SI-7, AU-9, AU-10 |
 | 164.312(d) | Person or entity authentication | **Partial** | GitHub OIDC, no stored keys in GitHub | – | – | IA-2, IA-5 |
-| 164.308(a)(1) | Security management process | **Partial** | Required policy gate on every change; reserved concurrency + DLQ | Branch protection: `grc-gate` required, no bypass | 06 | CA-7, CM-3, SI-4 |
+| 164.308(a)(1) | Security management process | **Partial** | Required policy gate on every change; HIPAA tripwire for out-of-band changes (activity review, 164.308(a)(1)(ii)(D)); reserved concurrency + DLQ | Branch protection: `grc-gate` required, no bypass | 06 | CA-7, CM-3, SI-4 |
 | 164.316(b)(2)(i) | Documentation: time limit | **Partial** | Object Lock 90 days; logs 365 days | – | – | AU-11 |
 
 ## Why three are partial

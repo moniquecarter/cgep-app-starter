@@ -65,6 +65,18 @@ resource "aws_kms_key" "phi" {
         }
       },
       {
+        # EventBridge publishes tripwire alerts to the CMK-encrypted SNS topic
+        # (detection.tf). Limited to that one rule.
+        Sid       = "AllowTripwireToEncryptedTopic"
+        Effect    = "Allow"
+        Principal = { Service = "events.amazonaws.com" }
+        Action    = ["kms:GenerateDataKey*", "kms:Decrypt"]
+        Resource  = "*"
+        Condition = {
+          StringEquals = { "aws:SourceArn" = local.tripwire_rule_arn }
+        }
+      },
+      {
         Sid       = "AllowCloudTrailDescribeKey"
         Effect    = "Allow"
         Principal = { Service = "cloudtrail.amazonaws.com" }

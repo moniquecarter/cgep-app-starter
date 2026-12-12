@@ -3,8 +3,8 @@
     "uuid": "4333046c-d5c5-4f43-acff-3576783c7da9",
     "metadata": {
       "title": "Acme Health patient intake API: HIPAA-hardened workload and evidence pipeline",
-      "last-modified": "2026-12-12T21:00:00+00:00",
-      "version": "1.0.0",
+      "last-modified": "2026-12-12T22:58:15+00:00",
+      "version": "1.1.0",
       "oscal-version": "1.2.1",
       "parties": [
         {
@@ -331,7 +331,7 @@
               {
                 "uuid": "20b6c712-6a3c-42e7-879e-ff165652c928",
                 "control-id": "hipaa-164.312-b",
-                "description": "Activity is recorded and retained 365 days in CMK-encrypted log groups: a multi-region CloudTrail with log file validation and S3 data events on the uploads bucket, the evidence vault and the Terraform state bucket; JSON access logs for every API request (no request body, so no PHI in logs); VPC flow logs; Lambda logs. API throttling (10 rps, burst 20) limits abuse. The gate blocks an API stage without access logs or throttling.",
+                "description": "Activity is recorded and retained 365 days in CMK-encrypted log groups: a multi-region CloudTrail with log file validation and S3 data events on the uploads bucket, the evidence vault and the Terraform state bucket; JSON access logs for every API request (no request body, so no PHI in logs); VPC flow logs; Lambda logs. API throttling (10 rps, burst 20) limits abuse. The gate blocks an API stage without access logs or throttling. Active detection: an EventBridge rule (aws_cloudwatch_event_rule.hipaa_tripwire) acts on CloudTrail events that weaken encryption, bucket policies, public-access blocks, versioning or Object Lock on the PHI, evidence, trail and state buckets, or that disable or delete the PHI key or stop the trail, when made outside the deploy role; alerts go to a CMK-encrypted SNS topic with email delivery.",
                 "props": [
                   {
                     "name": "implementation-status",
@@ -360,6 +360,14 @@
                   {
                     "name": "terraform-resource",
                     "value": "aws_cloudwatch_log_group.lambda"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_cloudwatch_event_rule.hipaa_tripwire"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_sns_topic.security_alerts"
                   },
                   {
                     "name": "rego-policy",
@@ -515,7 +523,7 @@
               {
                 "uuid": "07d0fa41-243b-4e8f-9331-ec1dad7ed0be",
                 "control-id": "hipaa-164.308-a-1",
-                "description": "Security management in the delivery path: every change is planned and checked against the HIPAA policy suite before apply, and blocked if it reintroduces a known gap; branch protection makes the gate mandatory for everyone, including admins. GAP-06 resilience controls: reserved concurrency and an encrypted dead-letter queue on the Lambda. Partial: X-Ray tracing is not enabled (RA-001), and the DLQ only covers asynchronous invocations while API Gateway calls the Lambda synchronously.",
+                "description": "Security management in the delivery path: every change is planned and checked against the HIPAA policy suite before apply, and blocked if it reintroduces a known gap; branch protection makes the gate mandatory for everyone, including admins. GAP-06 resilience controls: reserved concurrency and an encrypted dead-letter queue on the Lambda. Partial: X-Ray tracing is not enabled (RA-001), and the DLQ only covers asynchronous invocations while API Gateway calls the Lambda synchronously. Information system activity review (164.308(a)(1)(ii)(D)) is automated by the HIPAA tripwire: changes to PHI and audit controls made outside the governed pipeline alert a human within about a minute.",
                 "props": [
                   {
                     "name": "implementation-status",
@@ -532,6 +540,14 @@
                   {
                     "name": "terraform-resource",
                     "value": "aws_sqs_queue.intake_dlq"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_cloudwatch_event_rule.hipaa_tripwire"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_sns_topic.security_alerts"
                   },
                   {
                     "name": "starter-gap",
