@@ -18,7 +18,7 @@ deploy and wrapped in a pipeline that proves, on every change, that it still mee
 
 | Path | What |
 |---|---|
-| `terraform/` | The starter's workload with its 8 gaps closed in place, plus KMS, CloudTrail, the Object Lock evidence vault and a network ACL. State in S3. |
+| `terraform/` | The starter's workload with its 8 gaps closed in place, plus KMS, CloudTrail, the Object Lock evidence vault, a network ACL and the HIPAA tripwire (`detection.tf`: EventBridge → SNS → email). State in S3. |
 | `bootstrap/` | Applied once by hand: state bucket, GitHub OIDC, the plan and deploy roles, account S3 public-access block. Outside the pipeline on purpose. |
 | `policies/` | 7 HIPAA Rego policies, one per gap, with tests in `policies/tests/` |
 | `scripts/` | `policy-gate.sh`, `capture-evidence.sh`, `verify-evidence.sh` |
@@ -63,4 +63,4 @@ belong to the pipeline, not to a laptop.
 
 ## License
 
-MIT, as the starter. Submissions remain learners' own work.
+[MIT](LICENSE), as the starter.

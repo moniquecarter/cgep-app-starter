@@ -39,15 +39,17 @@ env:
   OPA_VERSION: 1.4.2
   TRESTLE_VERSION: 5.2.2
   IS_DEPLOY: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+  # Tripwire alert address (detection.tf). A secret, so it stays out of the repo and the logs.
+  TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
 
 jobs:
   grc-gate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Configure AWS credentials (OIDC, no stored keys)
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           # Pull requests get the read-only plan role; main gets the deploy role.
           role-to-assume: ${{ github.event_name == 'pull_request' && secrets.AWS_PLAN_ROLE_ARN || secrets.AWS_APPLY_ROLE_ARN }}
@@ -55,7 +57,7 @@ jobs:
           mask-aws-account-id: true
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
           terraform_wrapper: false
@@ -76,7 +78,7 @@ jobs:
           chmod +x opa && sudo mv opa /usr/local/bin/
 
       - name: Install Cosign
-        uses: sigstore/cosign-installer@v3
+        uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
         with:
           cosign-release: v2.4.1
 
@@ -145,49 +147,74 @@ jobs:
 
       - name: Write run manifest
         if: always()
+        # Values come in as environment variables, never interpolated into the
+        # script, so no context value can be executed as shell (script injection).
+        env:
+          M_REPOSITORY: ${{ github.repository }}
+          M_WORKFLOW: ${{ github.workflow }}
+          M_RUN_ID: ${{ github.run_id }}
+          M_RUN_ATTEMPT: ${{ github.run_attempt }}
+          M_EVENT: ${{ github.event_name }}
+          M_REF: ${{ github.ref }}
+          M_COMMIT: ${{ github.sha }}
+          M_PR: ${{ github.event.pull_request.number }}
+          O_UNIT: ${{ steps.unit.outcome }}
+          O_OSCAL: ${{ steps.oscal.outcome }}
+          O_PLAN: ${{ steps.plan.outcome }}
+          O_GATE: ${{ steps.gate.outcome }}
+          O_APPLY: ${{ steps.apply.outcome }}
+          O_SMOKE: ${{ steps.smoke.outcome }}
         run: |
-          cat > "$EVIDENCE/manifest.json" <<JSON
-          {
-            "repository": "${{ github.repository }}",
-            "workflow": "${{ github.workflow }}",
-            "run_id": "${{ github.run_id }}",
-            "run_attempt": "${{ github.run_attempt }}",
-            "event": "${{ github.event_name }}",
-            "ref": "${{ github.ref }}",
-            "commit": "${{ github.sha }}",
-            "pull_request": "${{ github.event.pull_request.number }}",
-            "framework": "HIPAA Security Rule",
-            "outcomes": {
-              "opa_test": "${{ steps.unit.outcome }}",
-              "oscal_validate": "${{ steps.oscal.outcome }}",
-              "plan": "${{ steps.plan.outcome }}",
-              "policy_gate": "${{ steps.gate.outcome }}",
-              "apply": "${{ steps.apply.outcome }}",
-              "smoke_test": "${{ steps.smoke.outcome }}"
-            },
-            "captured_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          }
-          JSON
+          set -euo pipefail
+          jq -n \
+            --arg repository "$M_REPOSITORY" --arg workflow "$M_WORKFLOW" \
+            --arg run_id "$M_RUN_ID" --arg run_attempt "$M_RUN_ATTEMPT" \
+            --arg event "$M_EVENT" --arg ref "$M_REF" --arg commit "$M_COMMIT" \
+            --arg pull_request "$M_PR" \
+            --arg opa_test "$O_UNIT" --arg oscal_validate "$O_OSCAL" --arg plan "$O_PLAN" \
+            --arg policy_gate "$O_GATE" --arg apply "$O_APPLY" --arg smoke_test "$O_SMOKE" \
+            --arg captured_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{repository: $repository, workflow: $workflow, run_id: $run_id,
+              run_attempt: $run_attempt, event: $event, ref: $ref, commit: $commit,
+              pull_request: $pull_request, framework: "HIPAA Security Rule",
+              outcomes: {opa_test: $opa_test, oscal_validate: $oscal_validate,
+                         plan: $plan, policy_gate: $policy_gate, apply: $apply,
+                         smoke_test: $smoke_test},
+              captured_at: $captured_at}' > "$EVIDENCE/manifest.json"
 
       - name: Sign and upload evidence to the vault
         id: sign
         if: always()
         env:
           VAULT: ${{ vars.EVIDENCE_VAULT }}
-        run: bash scripts/capture-evidence.sh "$EVIDENCE" "$VAULT" "${{ github.run_id }}" "${{ github.sha }}"
+          RUN_ID: ${{ github.run_id }}
+          COMMIT: ${{ github.sha }}
+        run: bash scripts/capture-evidence.sh "$EVIDENCE" "$VAULT" "$RUN_ID" "$COMMIT"
 
       - name: Summary comment on the PR
         if: always() && github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          VAULT: ${{ vars.EVIDENCE_VAULT }}
+          O_UNIT: ${{ steps.unit.outcome }}
+          O_PLAN: ${{ steps.plan.outcome }}
+          O_GATE: ${{ steps.gate.outcome }}
+          O_SIGN: ${{ steps.sign.outcome }}
         run: |
-          gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body "## GRC gate · run ${{ github.run_id }}
-
-          | Step | Result |
-          |---|---|
-          | Policy unit tests (opa test) | \`${{ steps.unit.outcome }}\` |
-          | Terraform plan | \`${{ steps.plan.outcome }}\` |
-          | **HIPAA policy gate** | **\`${{ steps.gate.outcome }}\`** |
-          | Signed evidence in vault | \`${{ steps.sign.outcome }}\` |
-
-          Evidence: \`s3://${{ vars.EVIDENCE_VAULT }}/runs/${{ github.run_id }}/\` · verify with \`scripts/verify-evidence.sh ${{ github.run_id }}\`"
+          set -euo pipefail
+          {
+            echo "## GRC gate · run $RUN_ID"
+            echo
+            echo "| Step | Result |"
+            echo "|---|---|"
+            echo "| Policy unit tests (opa test) | \`$O_UNIT\` |"
+            echo "| Terraform plan | \`$O_PLAN\` |"
+            echo "| **HIPAA policy gate** | **\`$O_GATE\`** |"
+            echo "| Signed evidence in vault | \`$O_SIGN\` |"
+            echo
+            echo "Evidence: \`s3://$VAULT/runs/$RUN_ID/\` · verify with \`scripts/verify-evidence.sh $RUN_ID\`"
+          } > "$RUNNER_TEMP/comment.md"
+          gh pr comment "$PR" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"

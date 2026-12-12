@@ -142,6 +142,31 @@ Runs an assessor can follow:
 signature against Sigstore with the identity pinned to this repository's `grc-gate.yml`
 (stricter than the lab's `.*`), and Object Lock retention still active.
 
+## How violations are detected
+
+The gate stops a non-compliant change before it is deployed, but only for changes that
+go through the pipeline. Someone with console or CLI access can still weaken a control
+directly. `terraform/detection.tf` closes that path with an active HIPAA tripwire
+(164.308(a)(1)(ii)(D) information system activity review, 164.312(b) audit controls):
+
+- An **EventBridge rule** watches the CloudTrail event stream for calls that weaken a
+  PHI or audit control: encryption, bucket policy, ACL, public-access block, versioning
+  or Object Lock changes on the uploads, vault, CloudTrail and state buckets; disabling,
+  scheduling deletion of, or changing the policy of the PHI key; stopping, deleting or
+  reconfiguring the trail.
+- Changes made by the **deploy role are excluded**: they already passed the policy gate
+  and are in the signed evidence. Anything else touching these controls is drift or
+  tampering by definition, so the rule does not alert on routine deploys.
+- The alert goes to a **CMK-encrypted SNS topic** and from there by email within about
+  a minute, naming the API call, the bucket, the caller and the source IP. The address
+  is a GitHub secret (`ALERT_EMAIL`), not in the repo.
+- **Test:** a harmless out-of-band call (re-applying the same public-access block to
+  the uploads bucket as the admin user) must produce the alert email; a deploy by the
+  pipeline must not.
+
+Same idea as a KQL tripwire on the Azure Activity Log, built from AWS-native parts and
+deployed by the same governed pipeline.
+
 ## Trade-offs and what I'd do with another sprint
 
 **Code compliant is not the same as account compliant.** After the pipeline was green I
@@ -184,8 +209,12 @@ reason.
   three that hold PHI, evidence and state.
 - **Cleanup of earlier lab resources** in the same account, which account for several
   live-scan findings and are not part of this system.
-- **Workflow actions on Node 24**: GitHub warns that `actions/checkout@v4`,
-  `aws-actions/configure-aws-credentials@v4` and `hashicorp/setup-terraform@v3` target
-  the deprecated Node 20; they still run, and the upgrade is a version bump.
-- **A scheduled run** of the gate against `main` to catch drift made outside the
-  pipeline; today drift only surfaces on the next change.
+- **Workflow actions on Node 24**: every action is pinned to a full commit SHA (with
+  the release tag in a comment), and no `${{ }}` value is interpolated into a shell
+  script; all of them reach the script as environment variables. The pinned majors
+  (`checkout@v4`, `configure-aws-credentials@v4`, `setup-terraform@v3`) still target
+  the deprecated Node 20; moving to the next majors is a version bump plus a re-pin.
+- **Remediation, not just detection**: the tripwire alerts a human; it does not revert.
+  Next: re-run the pipeline on alert so `main` is re-applied over the drift.
+- **Deployed-state tests** (`terraform test` or post-deploy assertions beyond the smoke
+  test), and the Checkov findings on S3 lifecycle rules and event notifications.
