@@ -1,0 +1,179 @@
+# .github/workflows/grc-gate.yml
+#
+# One connected flow:  plan -> policy check -> apply -> sign -> upload
+#
+#   pull_request to main : plan + policy gate. Never applies. Read-only AWS role.
+#   push to main         : plan + policy gate + apply (only if the gate passed)
+#                          + post-deploy smoke test. Deploy role, main only.
+#   every run            : the evidence (gate results, plan, apply summary) is
+#                          bundled, signed keyless with Cosign and uploaded to the
+#                          Object Lock vault - red runs too.
+#
+# Fails closed: if the plan cannot be produced or read, the gate fails.
+# Logs stay free of account details: plan/apply output goes to evidence files,
+# only summaries are printed, and the AWS account ID is masked.
+name: grc-gate
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch: # run from main = same as a push to main
+
+permissions:
+  id-token: write      # GitHub OIDC -> AWS, and Cosign keyless signing
+  contents: read
+  pull-requests: write # summary comment on the PR
+
+concurrency:
+  group: grc-gate-terraform-state # one run at a time against the shared state
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-2
+  TF_DIR: terraform
+  EVIDENCE: evidence/run
+  TERRAFORM_VERSION: 1.16.1
+  CONFTEST_VERSION: 0.71.1
+  OPA_VERSION: 1.4.2
+  IS_DEPLOY: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+
+jobs:
+  grc-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC, no stored keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          # Pull requests get the read-only plan role; main gets the deploy role.
+          role-to-assume: ${{ github.event_name == 'pull_request' && secrets.AWS_PLAN_ROLE_ARN || secrets.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      - name: Install Conftest and OPA (pinned, checksum-verified)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          base="https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}"
+          tgz="conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSLO "$base/$tgz"
+          curl -fsSL "$base/checksums.txt" | grep " ${tgz}\$" | sha256sum -c -
+          tar -xzf "$tgz" conftest && sudo mv conftest /usr/local/bin/
+
+          opa_url="https://openpolicyagent.org/downloads/v${OPA_VERSION}/opa_linux_amd64_static"
+          curl -fsSL -o opa "$opa_url"
+          echo "$(curl -fsSL "${opa_url}.sha256" | awk '{print $1}')  opa" | sha256sum -c -
+          chmod +x opa && sudo mv opa /usr/local/bin/
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3
+        with:
+          cosign-release: v2.4.1
+
+      - name: Prepare evidence directory
+        run: |
+          mkdir -p "$EVIDENCE"
+          {
+            echo "terraform $TERRAFORM_VERSION"
+            echo "conftest  $CONFTEST_VERSION"
+            echo "opa       $OPA_VERSION"
+            cosign version 2>/dev/null | grep -i gitversion || true
+          } > "$EVIDENCE/tool-versions.txt"
+
+      - name: Policy unit tests (opa test)
+        id: unit
+        run: opa test ./policies -v 2>&1 | tee "$EVIDENCE/opa-test.txt"
+
+      - name: Terraform plan
+        id: plan
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          set -euo pipefail
+          terraform init -input=false -no-color > /dev/null
+          terraform validate -no-color
+          terraform plan -out=tfplan -input=false -no-color > plan.txt
+          terraform show -json tfplan > plan.json
+          grep -E '^(Plan:|No changes)' plan.txt | tee "$GITHUB_WORKSPACE/$EVIDENCE/plan-summary.txt"
+          cp plan.json "$GITHUB_WORKSPACE/$EVIDENCE/plan.json"
+
+      - name: Policy gate (Conftest, HIPAA suite)
+        id: gate
+        run: bash scripts/policy-gate.sh "$EVIDENCE/plan.json" "$EVIDENCE"
+
+      - name: Terraform apply (main only, gate passed)
+        id: apply
+        if: success() && env.IS_DEPLOY == 'true'
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          set -euo pipefail
+          terraform apply -input=false -no-color tfplan > apply.txt
+          grep -E '^Apply complete' apply.txt | tee "$GITHUB_WORKSPACE/$EVIDENCE/apply-summary.txt"
+
+      - name: Smoke test (deployed API answers)
+        id: smoke
+        if: success() && env.IS_DEPLOY == 'true'
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          set -euo pipefail
+          API_URL=$(terraform output -raw api_url)
+          curl -sS --fail -X POST "$API_URL" -H 'content-type: application/json' \
+            -d '{"patient_id":"P-0001","fields":{"reason":"pipeline-smoke-test"}}' \
+            | tee "$GITHUB_WORKSPACE/$EVIDENCE/smoke-test.json"
+          grep -q '"status": *"received"' "$GITHUB_WORKSPACE/$EVIDENCE/smoke-test.json"
+
+      - name: Write run manifest
+        if: always()
+        run: |
+          cat > "$EVIDENCE/manifest.json" <<JSON
+          {
+            "repository": "${{ github.repository }}",
+            "workflow": "${{ github.workflow }}",
+            "run_id": "${{ github.run_id }}",
+            "run_attempt": "${{ github.run_attempt }}",
+            "event": "${{ github.event_name }}",
+            "ref": "${{ github.ref }}",
+            "commit": "${{ github.sha }}",
+            "pull_request": "${{ github.event.pull_request.number }}",
+            "framework": "HIPAA Security Rule",
+            "outcomes": {
+              "opa_test": "${{ steps.unit.outcome }}",
+              "plan": "${{ steps.plan.outcome }}",
+              "policy_gate": "${{ steps.gate.outcome }}",
+              "apply": "${{ steps.apply.outcome }}",
+              "smoke_test": "${{ steps.smoke.outcome }}"
+            },
+            "captured_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          }
+          JSON
+
+      - name: Sign and upload evidence to the vault
+        id: sign
+        if: always()
+        env:
+          VAULT: ${{ vars.EVIDENCE_VAULT }}
+        run: bash scripts/capture-evidence.sh "$EVIDENCE" "$VAULT" "${{ github.run_id }}" "${{ github.sha }}"
+
+      - name: Summary comment on the PR
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body "## GRC gate · run ${{ github.run_id }}
+
+          | Step | Result |
+          |---|---|
+          | Policy unit tests (opa test) | \`${{ steps.unit.outcome }}\` |
+          | Terraform plan | \`${{ steps.plan.outcome }}\` |
+          | **HIPAA policy gate** | **\`${{ steps.gate.outcome }}\`** |
+          | Signed evidence in vault | \`${{ steps.sign.outcome }}\` |
+
+          Evidence: \`s3://${{ vars.EVIDENCE_VAULT }}/runs/${{ github.run_id }}/\` · verify with \`scripts/verify-evidence.sh ${{ github.run_id }}\`"

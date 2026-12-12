@@ -35,8 +35,12 @@ resource "aws_cloudtrail" "main" {
     include_management_events = true
 
     data_resource {
-      type   = "AWS::S3::Object"
-      values = ["${aws_s3_bucket.uploads.arn}/", "${aws_s3_bucket.vault.arn}/"]
+      type = "AWS::S3::Object"
+      values = [
+        "${aws_s3_bucket.uploads.arn}/",
+        "${aws_s3_bucket.vault.arn}/",
+        "arn:aws:s3:::${var.state_bucket}/", # Terraform state (bootstrap/)
+      ]
     }
   }
 
