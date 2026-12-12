@@ -190,48 +190,53 @@ resource "aws_iam_role_policy_attachment" "lambda_basic" {
 # Least privilege: exactly the calls handler.py makes (put_item,
 # put_object), the DLQ write, and use of Acme's key only through S3,
 # DynamoDB and SQS. Was dynamodb:* and s3:*.
-resource "aws_iam_role_policy" "lambda_inline" {
-  name = "intake-data-access"
-  role = aws_iam_role.lambda.id
+# Written as an aws_iam_policy_document so the actions are constants in the
+# plan, even before the referenced resources exist. The OPA least-privilege
+# policy (policies/hipaa_312a1_iam_least_privilege.rego) reads them there.
+data "aws_iam_policy_document" "lambda_inline" {
+  statement {
+    sid       = "WriteSubmissions"
+    effect    = "Allow"
+    actions   = ["dynamodb:PutItem"]
+    resources = [aws_dynamodb_table.intake.arn]
+  }
 
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid      = "WriteSubmissions"
-        Effect   = "Allow"
-        Action   = "dynamodb:PutItem"
-        Resource = aws_dynamodb_table.intake.arn
-      },
-      {
-        Sid      = "WriteUploads"
-        Effect   = "Allow"
-        Action   = "s3:PutObject"
-        Resource = "${aws_s3_bucket.uploads.arn}/uploads/*"
-      },
-      {
-        Sid      = "SendToDeadLetterQueue"
-        Effect   = "Allow"
-        Action   = "sqs:SendMessage"
-        Resource = aws_sqs_queue.intake_dlq.arn
-      },
-      {
-        Sid      = "UsePhiKeyViaDataServices"
-        Effect   = "Allow"
-        Action   = ["kms:GenerateDataKey", "kms:Decrypt"]
-        Resource = aws_kms_key.phi.arn
-        Condition = {
-          StringEquals = {
-            "kms:ViaService" = [
-              "s3.${var.aws_region}.amazonaws.com",
-              "dynamodb.${var.aws_region}.amazonaws.com",
-              "sqs.${var.aws_region}.amazonaws.com"
-            ]
-          }
-        }
-      }
-    ]
-  })
+  statement {
+    sid       = "WriteUploads"
+    effect    = "Allow"
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.uploads.arn}/uploads/*"]
+  }
+
+  statement {
+    sid       = "SendToDeadLetterQueue"
+    effect    = "Allow"
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.intake_dlq.arn]
+  }
+
+  statement {
+    sid       = "UsePhiKeyViaDataServices"
+    effect    = "Allow"
+    actions   = ["kms:GenerateDataKey", "kms:Decrypt"]
+    resources = [aws_kms_key.phi.arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values = [
+        "s3.${var.aws_region}.amazonaws.com",
+        "dynamodb.${var.aws_region}.amazonaws.com",
+        "sqs.${var.aws_region}.amazonaws.com",
+      ]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "lambda_inline" {
+  name   = "intake-data-access"
+  role   = aws_iam_role.lambda.id
+  policy = data.aws_iam_policy_document.lambda_inline.json
 }
 
 # Accepted: RA-001 (RISK-ACCEPTANCES.md). X-Ray from inside the VPC needs a

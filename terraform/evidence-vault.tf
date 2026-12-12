@@ -72,31 +72,51 @@ resource "aws_s3_bucket_public_access_block" "vault" {
   restrict_public_buckets = true
 }
 
+# Written as an aws_iam_policy_document so the statements are constants in
+# the plan, even before the bucket exists. The OPA TLS-only policy
+# (policies/hipaa_312e1_s3_tls_only.rego) reads them there.
+data "aws_iam_policy_document" "vault" {
+  statement {
+    sid       = "DenyInsecureTransport"
+    effect    = "Deny"
+    actions   = ["s3:*"]
+    resources = [aws_s3_bucket.vault.arn, "${aws_s3_bucket.vault.arn}/*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+
+  # Only break-glass may shorten or skip retention, or delete the bucket.
+  statement {
+    sid       = "DenyLockBypassExceptBreakGlass"
+    effect    = "Deny"
+    actions   = ["s3:BypassGovernanceRetention", "s3:DeleteBucket"]
+    resources = [aws_s3_bucket.vault.arn, "${aws_s3_bucket.vault.arn}/*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "ArnNotEquals"
+      variable = "aws:PrincipalArn"
+      values   = local.vault_break_glass_arns
+    }
+  }
+}
+
 resource "aws_s3_bucket_policy" "vault" {
   bucket = aws_s3_bucket.vault.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid       = "DenyInsecureTransport"
-        Effect    = "Deny"
-        Principal = "*"
-        Action    = "s3:*"
-        Resource  = [aws_s3_bucket.vault.arn, "${aws_s3_bucket.vault.arn}/*"]
-        Condition = { Bool = { "aws:SecureTransport" = "false" } }
-      },
-      {
-        # Only break-glass may shorten or skip retention, or delete the bucket.
-        Sid       = "DenyLockBypassExceptBreakGlass"
-        Effect    = "Deny"
-        Principal = "*"
-        Action    = ["s3:BypassGovernanceRetention", "s3:DeleteBucket"]
-        Resource  = [aws_s3_bucket.vault.arn, "${aws_s3_bucket.vault.arn}/*"]
-        Condition = { ArnNotEquals = { "aws:PrincipalArn" = local.vault_break_glass_arns } }
-      },
-    ]
-  })
+  policy = data.aws_iam_policy_document.vault.json
 
   depends_on = [aws_s3_bucket_public_access_block.vault]
 }
