@@ -1,0 +1,257 @@
+{
+  "catalog": {
+    "uuid": "25dfa46e-2ea1-4de0-8d52-f70651308f8f",
+    "metadata": {
+      "title": "CGE-P minimum: HIPAA Security Rule controls for the Acme Health intake workload",
+      "last-modified": "2026-12-12T21:00:00+00:00",
+      "version": "1.0.0",
+      "oscal-version": "1.2.1",
+      "links": [
+        {
+          "href": "trestle://catalogs/hipaa-security-rule/catalog.json",
+          "rel": "resolution-source"
+        }
+      ]
+    },
+    "groups": [
+      {
+        "id": "hipaa-164.308",
+        "class": "safeguard",
+        "title": "Administrative safeguards (164.308)",
+        "controls": [
+          {
+            "id": "hipaa-164.308-a-1",
+            "class": "standard",
+            "title": "Security management process",
+            "props": [
+              {
+                "name": "label",
+                "value": "164.308(a)(1)"
+              }
+            ],
+            "links": [
+              {
+                "href": "https://www.ecfr.gov/current/title-45/subtitle-A/subchapter-C/part-164/subpart-C",
+                "rel": "reference"
+              }
+            ],
+            "parts": [
+              {
+                "id": "hipaa-164.308-a-1_smt",
+                "name": "statement",
+                "prose": "Implement policies and procedures to prevent, detect, contain, and correct security violations, including risk analysis, risk management, and information system activity review."
+              }
+            ]
+          },
+          {
+            "id": "hipaa-164.308-a-7",
+            "class": "standard",
+            "title": "Contingency plan",
+            "props": [
+              {
+                "name": "label",
+                "value": "164.308(a)(7)"
+              }
+            ],
+            "links": [
+              {
+                "href": "https://www.ecfr.gov/current/title-45/subtitle-A/subchapter-C/part-164/subpart-C",
+                "rel": "reference"
+              }
+            ],
+            "parts": [
+              {
+                "id": "hipaa-164.308-a-7_smt",
+                "name": "statement",
+                "prose": "Establish policies and procedures for responding to an emergency or other occurrence that damages systems containing ePHI, including data backup and disaster recovery."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "hipaa-164.312",
+        "class": "safeguard",
+        "title": "Technical safeguards (164.312)",
+        "controls": [
+          {
+            "id": "hipaa-164.312-a-1",
+            "class": "standard",
+            "title": "Access control",
+            "props": [
+              {
+                "name": "label",
+                "value": "164.312(a)(1)"
+              }
+            ],
+            "links": [
+              {
+                "href": "https://www.ecfr.gov/current/title-45/subtitle-A/subchapter-C/part-164/subpart-C",
+                "rel": "reference"
+              }
+            ],
+            "parts": [
+              {
+                "id": "hipaa-164.312-a-1_smt",
+                "name": "statement",
+                "prose": "Implement technical policies and procedures that allow access to ePHI only to those persons or software programs that have been granted access rights."
+              }
+            ]
+          },
+          {
+            "id": "hipaa-164.312-a-2-iv",
+            "class": "standard",
+            "title": "Encryption and decryption",
+            "props": [
+              {
+                "name": "label",
+                "value": "164.312(a)(2)(iv)"
+              }
+            ],
+            "links": [
+              {
+                "href": "https://www.ecfr.gov/current/title-45/subtitle-A/subchapter-C/part-164/subpart-C",
+                "rel": "reference"
+              }
+            ],
+            "parts": [
+              {
+                "id": "hipaa-164.312-a-2-iv_smt",
+                "name": "statement",
+                "prose": "Implement a mechanism to encrypt and decrypt ePHI (addressable implementation specification)."
+              }
+            ]
+          },
+          {
+            "id": "hipaa-164.312-b",
+            "class": "standard",
+            "title": "Audit controls",
+            "props": [
+              {
+                "name": "label",
+                "value": "164.312(b)"
+              }
+            ],
+            "links": [
+              {
+                "href": "https://www.ecfr.gov/current/title-45/subtitle-A/subchapter-C/part-164/subpart-C",
+                "rel": "reference"
+              }
+            ],
+            "parts": [
+              {
+                "id": "hipaa-164.312-b_smt",
+                "name": "statement",
+                "prose": "Implement hardware, software, and procedural mechanisms that record and examine activity in information systems that contain or use ePHI."
+              }
+            ]
+          },
+          {
+            "id": "hipaa-164.312-c-1",
+            "class": "standard",
+            "title": "Integrity",
+            "props": [
+              {
+                "name": "label",
+                "value": "164.312(c)(1)"
+              }
+            ],
+            "links": [
+              {
+                "href": "https://www.ecfr.gov/current/title-45/subtitle-A/subchapter-C/part-164/subpart-C",
+                "rel": "reference"
+              }
+            ],
+            "parts": [
+              {
+                "id": "hipaa-164.312-c-1_smt",
+                "name": "statement",
+                "prose": "Implement policies and procedures to protect ePHI from improper alteration or destruction."
+              }
+            ]
+          },
+          {
+            "id": "hipaa-164.312-d",
+            "class": "standard",
+            "title": "Person or entity authentication",
+            "props": [
+              {
+                "name": "label",
+                "value": "164.312(d)"
+              }
+            ],
+            "links": [
+              {
+                "href": "https://www.ecfr.gov/current/title-45/subtitle-A/subchapter-C/part-164/subpart-C",
+                "rel": "reference"
+              }
+            ],
+            "parts": [
+              {
+                "id": "hipaa-164.312-d_smt",
+                "name": "statement",
+                "prose": "Implement procedures to verify that a person or entity seeking access to ePHI is the one claimed."
+              }
+            ]
+          },
+          {
+            "id": "hipaa-164.312-e-1",
+            "class": "standard",
+            "title": "Transmission security",
+            "props": [
+              {
+                "name": "label",
+                "value": "164.312(e)(1)"
+              }
+            ],
+            "links": [
+              {
+                "href": "https://www.ecfr.gov/current/title-45/subtitle-A/subchapter-C/part-164/subpart-C",
+                "rel": "reference"
+              }
+            ],
+            "parts": [
+              {
+                "id": "hipaa-164.312-e-1_smt",
+                "name": "statement",
+                "prose": "Implement technical security measures to guard against unauthorized access to ePHI that is being transmitted over an electronic communications network."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "hipaa-164.316",
+        "class": "safeguard",
+        "title": "Policies, procedures and documentation (164.316)",
+        "controls": [
+          {
+            "id": "hipaa-164.316-b-2-i",
+            "class": "standard",
+            "title": "Documentation: time limit",
+            "props": [
+              {
+                "name": "label",
+                "value": "164.316(b)(2)(i)"
+              }
+            ],
+            "links": [
+              {
+                "href": "https://www.ecfr.gov/current/title-45/subtitle-A/subchapter-C/part-164/subpart-C",
+                "rel": "reference"
+              }
+            ],
+            "parts": [
+              {
+                "id": "hipaa-164.316-b-2-i_smt",
+                "name": "statement",
+                "prose": "Retain the documentation required by 164.316(b)(1) for 6 years from the date of its creation or the date when it last was in effect, whichever is later."
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "back-matter": {}
+  }
+}

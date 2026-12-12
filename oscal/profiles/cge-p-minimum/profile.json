@@ -1,0 +1,34 @@
+{
+  "profile": {
+    "uuid": "4cb7a32f-f4bd-4ff5-b3a3-0f97407d4e6a",
+    "metadata": {
+      "title": "CGE-P minimum: HIPAA Security Rule controls for the Acme Health intake workload",
+      "last-modified": "2026-12-12T21:00:00+00:00",
+      "version": "1.0.0",
+      "oscal-version": "1.2.1"
+    },
+    "imports": [
+      {
+        "href": "trestle://catalogs/hipaa-security-rule/catalog.json",
+        "include-controls": [
+          {
+            "with-ids": [
+              "hipaa-164.308-a-1",
+              "hipaa-164.308-a-7",
+              "hipaa-164.312-a-1",
+              "hipaa-164.312-a-2-iv",
+              "hipaa-164.312-b",
+              "hipaa-164.312-c-1",
+              "hipaa-164.312-d",
+              "hipaa-164.312-e-1",
+              "hipaa-164.316-b-2-i"
+            ]
+          }
+        ]
+      }
+    ],
+    "merge": {
+      "as-is": true
+    }
+  }
+}
