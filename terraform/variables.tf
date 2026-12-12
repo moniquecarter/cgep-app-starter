@@ -14,3 +14,29 @@ variable "lambda_reserved_concurrency" {
     error_message = "lambda_reserved_concurrency must be at least 1; 0 would block every invocation."
   }
 }
+
+variable "vault_lock_mode" {
+  type        = string
+  description = "Object Lock mode for the evidence vault. GOVERNANCE: break-glass can bypass. COMPLIANCE: nobody can."
+  default     = "GOVERNANCE"
+  validation {
+    condition     = contains(["GOVERNANCE", "COMPLIANCE"], var.vault_lock_mode)
+    error_message = "vault_lock_mode must be GOVERNANCE or COMPLIANCE."
+  }
+}
+
+variable "vault_retention_days" {
+  type        = number
+  description = "Default Object Lock retention for every evidence object. Must outlast grading and any resubmission."
+  default     = 90
+  validation {
+    condition     = var.vault_retention_days >= 30
+    error_message = "vault_retention_days must be at least 30, so evidence outlives the review window."
+  }
+}
+
+variable "vault_break_glass_user" {
+  type        = string
+  description = "IAM user name allowed to bypass vault retention or delete the vault (besides the account root)."
+  default     = "bob-the-builder"
+}
