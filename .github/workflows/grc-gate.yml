@@ -37,6 +37,7 @@ env:
   TERRAFORM_VERSION: 1.16.1
   CONFTEST_VERSION: 0.71.1
   OPA_VERSION: 1.4.2
+  TRESTLE_VERSION: 5.2.2
   IS_DEPLOY: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
 
 jobs:
@@ -86,12 +87,24 @@ jobs:
             echo "terraform $TERRAFORM_VERSION"
             echo "conftest  $CONFTEST_VERSION"
             echo "opa       $OPA_VERSION"
+            echo "trestle   $TRESTLE_VERSION"
             cosign version 2>/dev/null | grep -i gitversion || true
           } > "$EVIDENCE/tool-versions.txt"
 
       - name: Policy unit tests (opa test)
         id: unit
         run: opa test ./policies -v 2>&1 | tee "$EVIDENCE/opa-test.txt"
+
+      - name: OSCAL validation (trestle)
+        id: oscal
+        run: |
+          set -euo pipefail
+          pip install --quiet "compliance-trestle==${TRESTLE_VERSION}"
+          cd oscal
+          trestle validate -a 2>&1 | tee "$GITHUB_WORKSPACE/$EVIDENCE/oscal-validate.txt"
+          if grep -q INVALID "$GITHUB_WORKSPACE/$EVIDENCE/oscal-validate.txt"; then exit 1; fi
+          # The checklist path must stay identical to the trestle-managed copy.
+          cmp components/acme-health-intake.json component-definitions/acme-health-intake/component-definition.json
 
       - name: Terraform plan
         id: plan
@@ -146,6 +159,7 @@ jobs:
             "framework": "HIPAA Security Rule",
             "outcomes": {
               "opa_test": "${{ steps.unit.outcome }}",
+              "oscal_validate": "${{ steps.oscal.outcome }}",
               "plan": "${{ steps.plan.outcome }}",
               "policy_gate": "${{ steps.gate.outcome }}",
               "apply": "${{ steps.apply.outcome }}",

@@ -1,0 +1,608 @@
+{
+  "component-definition": {
+    "uuid": "4333046c-d5c5-4f43-acff-3576783c7da9",
+    "metadata": {
+      "title": "Acme Health patient intake API: HIPAA-hardened workload and evidence pipeline",
+      "last-modified": "2026-12-12T21:00:00+00:00",
+      "version": "1.0.0",
+      "oscal-version": "1.2.1",
+      "parties": [
+        {
+          "uuid": "30af588f-a066-4039-8435-98ee54eac0e9",
+          "type": "person",
+          "name": "Monique Carter (GRC engineer, capstone owner)"
+        }
+      ]
+    },
+    "components": [
+      {
+        "uuid": "a3f9d941-ebfb-4a83-b6ce-f40514eede6e",
+        "type": "software",
+        "title": "acme-health-intake",
+        "description": "Serverless patient intake API (API Gateway HTTP API, Lambda, DynamoDB, S3) forked from cgep-app-starter, hardened in Terraform before its first deploy, plus the GRC pipeline that keeps it compliant: HIPAA Rego policy gate, GitHub OIDC, Cosign-signed evidence in an S3 Object Lock vault. Region us-east-2.",
+        "purpose": "Accept patient intake submissions (ePHI) and prove, per change, that the system still meets the HIPAA Security Rule controls below.",
+        "props": [
+          {
+            "name": "primary-framework",
+            "value": "HIPAA Security Rule (45 CFR Part 164, Subpart C)"
+          }
+        ],
+        "links": [
+          {
+            "href": "https://github.com/moniquecarter/cgep-app-starter",
+            "rel": "reference",
+            "text": "Source repository"
+          }
+        ],
+        "responsible-roles": [
+          {
+            "role-id": "provider",
+            "party-uuids": [
+              "30af588f-a066-4039-8435-98ee54eac0e9"
+            ]
+          }
+        ],
+        "control-implementations": [
+          {
+            "uuid": "10eea4d7-b37e-4da9-8d07-47bb4d74620f",
+            "source": "https://raw.githubusercontent.com/moniquecarter/cgep-app-starter/main/oscal/catalogs/hipaa-security-rule/catalog.json",
+            "description": "HIPAA Security Rule standards implemented by this workload. Catalog: oscal/catalogs/hipaa-security-rule (no official NIST OSCAL HIPAA catalog exists); guidance NIST SP 800-66 Rev. 2. Secondary mapping to NIST SP 800-53 Rev. 5 in props.",
+            "props": [
+              {
+                "name": "framework",
+                "value": "HIPAA Security Rule"
+              },
+              {
+                "name": "guidance",
+                "value": "NIST SP 800-66 Rev. 2"
+              }
+            ],
+            "implemented-requirements": [
+              {
+                "uuid": "55636c7b-6408-4383-aae4-19923d8f2ce3",
+                "control-id": "hipaa-164.312-a-2-iv",
+                "description": "PHI at rest is encrypted with a customer-managed KMS key with annual rotation (aws_kms_key.phi): SSE-KMS with bucket keys on the uploads bucket, the evidence vault and the CloudTrail bucket; server-side encryption with the same key on the DynamoDB submissions table; CMK on the DLQ and on every CloudWatch log group. The policy gate blocks any S3 bucket or DynamoDB table without a CMK.",
+                "props": [
+                  {
+                    "name": "implementation-status",
+                    "value": "implemented"
+                  },
+                  {
+                    "name": "hipaa-citation",
+                    "value": "164.312(a)(2)(iv)"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_kms_key.phi"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_s3_bucket_server_side_encryption_configuration.uploads"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_dynamodb_table.intake"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_s3_bucket_server_side_encryption_configuration.vault"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_s3_bucket_server_side_encryption_configuration.trail"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_sqs_queue.intake_dlq"
+                  },
+                  {
+                    "name": "rego-policy",
+                    "value": "policies/hipaa_312a2iv_s3_cmk.rego"
+                  },
+                  {
+                    "name": "rego-policy",
+                    "value": "policies/hipaa_312a2iv_dynamodb_cmk.rego"
+                  },
+                  {
+                    "name": "starter-gap",
+                    "value": "GAP-01"
+                  },
+                  {
+                    "name": "starter-gap",
+                    "value": "GAP-02"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "sc-28"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "sc-12"
+                  }
+                ],
+                "links": [
+                  {
+                    "href": "s3://acme-health-intake-evidence-vault-f2492a66/runs/49022216453/evidence-49022216453-3cea6bba30cc08ba2ce89eefc93d7a0e89693192.tar.gz",
+                    "rel": "evidence",
+                    "text": "Signed evidence bundle from grc-gate run 49022216453 on main (commit 3cea6bb): plan.json, Conftest HIPAA gate results, apply summary, smoke test. Verify: scripts/verify-evidence.sh 49022216453"
+                  },
+                  {
+                    "href": "https://github.com/moniquecarter/cgep-app-starter/blob/main/terraform/kms.tf",
+                    "rel": "reference",
+                    "text": "Customer-managed key"
+                  },
+                  {
+                    "href": "https://github.com/moniquecarter/cgep-app-starter/blob/main/terraform/hardening-s3.tf",
+                    "rel": "reference",
+                    "text": "S3 encryption override"
+                  }
+                ]
+              },
+              {
+                "uuid": "9a3d9e08-7006-484d-a372-b8698eb829bd",
+                "control-id": "hipaa-164.312-e-1",
+                "description": "PHI moves only over TLS and private network paths. Every bucket policy denies requests with aws:SecureTransport = false. The intake Lambda runs in private subnets with no internet route, reaching S3 and DynamoDB through gateway VPC endpoints; its security group allows only HTTPS egress to those endpoints. The gate blocks a bucket without a verifiable TLS-only policy and a Lambda without vpc_config.",
+                "props": [
+                  {
+                    "name": "implementation-status",
+                    "value": "implemented"
+                  },
+                  {
+                    "name": "hipaa-citation",
+                    "value": "164.312(e)(1)"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_s3_bucket_policy.uploads_tls_only"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_lambda_function.intake"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_vpc_endpoint.s3"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_vpc_endpoint.dynamodb"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_security_group.lambda"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_route_table.private"
+                  },
+                  {
+                    "name": "rego-policy",
+                    "value": "policies/hipaa_312e1_s3_tls_only.rego"
+                  },
+                  {
+                    "name": "rego-policy",
+                    "value": "policies/hipaa_312e1_lambda_in_vpc.rego"
+                  },
+                  {
+                    "name": "starter-gap",
+                    "value": "GAP-03"
+                  },
+                  {
+                    "name": "starter-gap",
+                    "value": "GAP-05"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "sc-8"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "sc-7"
+                  }
+                ],
+                "links": [
+                  {
+                    "href": "s3://acme-health-intake-evidence-vault-f2492a66/runs/49022216453/evidence-49022216453-3cea6bba30cc08ba2ce89eefc93d7a0e89693192.tar.gz",
+                    "rel": "evidence",
+                    "text": "Signed evidence bundle from grc-gate run 49022216453 on main (commit 3cea6bb): plan.json, Conftest HIPAA gate results, apply summary, smoke test. Verify: scripts/verify-evidence.sh 49022216453"
+                  },
+                  {
+                    "href": "https://github.com/moniquecarter/cgep-app-starter/blob/main/terraform/hardening-lambda.tf",
+                    "rel": "reference",
+                    "text": "Private network path for the Lambda"
+                  }
+                ]
+              },
+              {
+                "uuid": "ef705c67-9406-4083-8bad-4f0b3a69f66c",
+                "control-id": "hipaa-164.308-a-7",
+                "description": "Data backup: versioning on the uploads bucket and the evidence vault keeps every prior object version; point-in-time recovery on the DynamoDB table allows restore to any second in the last 35 days. The gate blocks any S3 bucket without versioning.",
+                "props": [
+                  {
+                    "name": "implementation-status",
+                    "value": "implemented"
+                  },
+                  {
+                    "name": "hipaa-citation",
+                    "value": "164.308(a)(7)"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_s3_bucket_versioning.uploads"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_dynamodb_table.intake"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_s3_bucket_versioning.vault"
+                  },
+                  {
+                    "name": "rego-policy",
+                    "value": "policies/hipaa_308a7_s3_versioning.rego"
+                  },
+                  {
+                    "name": "starter-gap",
+                    "value": "GAP-04"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "cp-9"
+                  }
+                ],
+                "links": [
+                  {
+                    "href": "s3://acme-health-intake-evidence-vault-f2492a66/runs/49022216453/evidence-49022216453-3cea6bba30cc08ba2ce89eefc93d7a0e89693192.tar.gz",
+                    "rel": "evidence",
+                    "text": "Signed evidence bundle from grc-gate run 49022216453 on main (commit 3cea6bb): plan.json, Conftest HIPAA gate results, apply summary, smoke test. Verify: scripts/verify-evidence.sh 49022216453"
+                  },
+                  {
+                    "href": "https://github.com/moniquecarter/cgep-app-starter/blob/main/terraform/hardening-s3.tf",
+                    "rel": "reference",
+                    "text": "Versioning override"
+                  }
+                ]
+              },
+              {
+                "uuid": "3fb379f2-e4ce-49ff-b8a3-d07528f1ca0e",
+                "control-id": "hipaa-164.312-a-1",
+                "description": "Least privilege: the Lambda role is limited to dynamodb:PutItem, s3:PutObject under uploads/, sqs:SendMessage to its DLQ, and the PHI key only via S3, DynamoDB and SQS. Policies are aws_iam_policy_document so actions are verifiable at plan time; the gate blocks wildcard actions, NotAction, unverifiable policy documents and broad managed policies. Pipeline roles (bootstrap/) split read-only plan (pull requests, no kms:Decrypt on the PHI key) from deploy (main only); the deploy role cannot modify either pipeline role.",
+                "props": [
+                  {
+                    "name": "implementation-status",
+                    "value": "implemented"
+                  },
+                  {
+                    "name": "hipaa-citation",
+                    "value": "164.312(a)(1)"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_iam_role.lambda"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_iam_role_policy.lambda_inline"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "data.aws_iam_policy_document.lambda_inline"
+                  },
+                  {
+                    "name": "rego-policy",
+                    "value": "policies/hipaa_312a1_iam_least_privilege.rego"
+                  },
+                  {
+                    "name": "starter-gap",
+                    "value": "GAP-07"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "ac-6"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "ac-3"
+                  }
+                ],
+                "links": [
+                  {
+                    "href": "s3://acme-health-intake-evidence-vault-f2492a66/runs/49022216453/evidence-49022216453-3cea6bba30cc08ba2ce89eefc93d7a0e89693192.tar.gz",
+                    "rel": "evidence",
+                    "text": "Signed evidence bundle from grc-gate run 49022216453 on main (commit 3cea6bb): plan.json, Conftest HIPAA gate results, apply summary, smoke test. Verify: scripts/verify-evidence.sh 49022216453"
+                  },
+                  {
+                    "href": "https://github.com/moniquecarter/cgep-app-starter/blob/main/terraform/main.tf",
+                    "rel": "reference",
+                    "text": "Lambda role and inline policy"
+                  },
+                  {
+                    "href": "https://github.com/moniquecarter/cgep-app-starter/blob/main/bootstrap/oidc.tf",
+                    "rel": "reference",
+                    "text": "Pipeline roles"
+                  }
+                ]
+              },
+              {
+                "uuid": "20b6c712-6a3c-42e7-879e-ff165652c928",
+                "control-id": "hipaa-164.312-b",
+                "description": "Activity is recorded and retained 365 days in CMK-encrypted log groups: a multi-region CloudTrail with log file validation and S3 data events on the uploads bucket, the evidence vault and the Terraform state bucket; JSON access logs for every API request (no request body, so no PHI in logs); VPC flow logs; Lambda logs. API throttling (10 rps, burst 20) limits abuse. The gate blocks an API stage without access logs or throttling.",
+                "props": [
+                  {
+                    "name": "implementation-status",
+                    "value": "implemented"
+                  },
+                  {
+                    "name": "hipaa-citation",
+                    "value": "164.312(b)"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_cloudtrail.main"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_apigatewayv2_stage.default"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_cloudwatch_log_group.api_access"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_flow_log.vpc"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_cloudwatch_log_group.lambda"
+                  },
+                  {
+                    "name": "rego-policy",
+                    "value": "policies/hipaa_312b_api_logging_throttling.rego"
+                  },
+                  {
+                    "name": "starter-gap",
+                    "value": "GAP-08"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "au-2"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "au-12"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "au-9"
+                  }
+                ],
+                "links": [
+                  {
+                    "href": "s3://acme-health-intake-evidence-vault-f2492a66/runs/49022216453/evidence-49022216453-3cea6bba30cc08ba2ce89eefc93d7a0e89693192.tar.gz",
+                    "rel": "evidence",
+                    "text": "Signed evidence bundle from grc-gate run 49022216453 on main (commit 3cea6bb): plan.json, Conftest HIPAA gate results, apply summary, smoke test. Verify: scripts/verify-evidence.sh 49022216453"
+                  },
+                  {
+                    "href": "https://github.com/moniquecarter/cgep-app-starter/blob/main/terraform/hardening-cloudtrail.tf",
+                    "rel": "reference",
+                    "text": "CloudTrail"
+                  },
+                  {
+                    "href": "https://github.com/moniquecarter/cgep-app-starter/blob/main/terraform/hardening-logging.tf",
+                    "rel": "reference",
+                    "text": "API and VPC logging"
+                  }
+                ]
+              },
+              {
+                "uuid": "9b1414df-9e73-40da-9ab6-8fe41339a59a",
+                "control-id": "hipaa-164.312-c-1",
+                "description": "Integrity of evidence and logs: every pipeline run's evidence bundle is hashed (SHA-256), signed keyless with Cosign (GitHub OIDC identity, recorded in the public Sigstore transparency log) and stored in an S3 Object Lock vault (GOVERNANCE, 90-day default retention; only the break-glass user can bypass). CloudTrail log file validation makes log tampering detectable. scripts/verify-evidence.sh checks hash, signature and retention.",
+                "props": [
+                  {
+                    "name": "implementation-status",
+                    "value": "implemented"
+                  },
+                  {
+                    "name": "hipaa-citation",
+                    "value": "164.312(c)(1)"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_s3_bucket.vault"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_s3_bucket_object_lock_configuration.vault"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_s3_bucket_policy.vault"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_cloudtrail.main"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "si-7"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "au-9"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "au-10"
+                  }
+                ],
+                "links": [
+                  {
+                    "href": "s3://acme-health-intake-evidence-vault-f2492a66/runs/49022216453/evidence-49022216453-3cea6bba30cc08ba2ce89eefc93d7a0e89693192.tar.gz",
+                    "rel": "evidence",
+                    "text": "Signed evidence bundle from grc-gate run 49022216453 on main (commit 3cea6bb): plan.json, Conftest HIPAA gate results, apply summary, smoke test. Verify: scripts/verify-evidence.sh 49022216453"
+                  },
+                  {
+                    "href": "https://github.com/moniquecarter/cgep-app-starter/blob/main/terraform/evidence-vault.tf",
+                    "rel": "reference",
+                    "text": "Evidence vault"
+                  },
+                  {
+                    "href": "https://github.com/moniquecarter/cgep-app-starter/blob/main/scripts/capture-evidence.sh",
+                    "rel": "reference",
+                    "text": "Sign and upload"
+                  },
+                  {
+                    "href": "https://github.com/moniquecarter/cgep-app-starter/blob/main/scripts/verify-evidence.sh",
+                    "rel": "reference",
+                    "text": "Verify chain of custody"
+                  }
+                ]
+              },
+              {
+                "uuid": "51537d3f-3865-438f-b1e9-baf61b5f9f3c",
+                "control-id": "hipaa-164.312-d",
+                "description": "The pipeline authenticates to AWS with GitHub OIDC: short-lived credentials bound to this repository, to pull requests (plan role) or to the main branch (deploy role); no AWS keys are stored in GitHub. Partial: the administrator still uses long-lived IAM user access keys locally; moving to IAM Identity Center with MFA is the planned next step (WRITEUP.md).",
+                "props": [
+                  {
+                    "name": "implementation-status",
+                    "value": "partial"
+                  },
+                  {
+                    "name": "hipaa-citation",
+                    "value": "164.312(d)"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "bootstrap: aws_iam_openid_connect_provider.github"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "bootstrap: aws_iam_role.plan"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "bootstrap: aws_iam_role.apply"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "ia-2"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "ia-5"
+                  }
+                ],
+                "links": [
+                  {
+                    "href": "s3://acme-health-intake-evidence-vault-f2492a66/runs/49022216453/evidence-49022216453-3cea6bba30cc08ba2ce89eefc93d7a0e89693192.tar.gz",
+                    "rel": "evidence",
+                    "text": "Signed evidence bundle from grc-gate run 49022216453 on main (commit 3cea6bb): plan.json, Conftest HIPAA gate results, apply summary, smoke test. Verify: scripts/verify-evidence.sh 49022216453"
+                  },
+                  {
+                    "href": "https://github.com/moniquecarter/cgep-app-starter/blob/main/bootstrap/oidc.tf",
+                    "rel": "reference",
+                    "text": "GitHub OIDC trust"
+                  }
+                ]
+              },
+              {
+                "uuid": "07d0fa41-243b-4e8f-9331-ec1dad7ed0be",
+                "control-id": "hipaa-164.308-a-1",
+                "description": "Security management in the delivery path: every change is planned and checked against the HIPAA policy suite before apply, and blocked if it reintroduces a known gap; branch protection makes the gate mandatory for everyone, including admins. GAP-06 resilience controls: reserved concurrency and an encrypted dead-letter queue on the Lambda. Partial: X-Ray tracing is not enabled (RA-001), and the DLQ only covers asynchronous invocations while API Gateway calls the Lambda synchronously.",
+                "props": [
+                  {
+                    "name": "implementation-status",
+                    "value": "partial"
+                  },
+                  {
+                    "name": "hipaa-citation",
+                    "value": "164.308(a)(1)"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_lambda_function.intake"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_sqs_queue.intake_dlq"
+                  },
+                  {
+                    "name": "starter-gap",
+                    "value": "GAP-06"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "ca-7"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "cm-3"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "si-4"
+                  }
+                ],
+                "links": [
+                  {
+                    "href": "s3://acme-health-intake-evidence-vault-f2492a66/runs/49022216453/evidence-49022216453-3cea6bba30cc08ba2ce89eefc93d7a0e89693192.tar.gz",
+                    "rel": "evidence",
+                    "text": "Signed evidence bundle from grc-gate run 49022216453 on main (commit 3cea6bb): plan.json, Conftest HIPAA gate results, apply summary, smoke test. Verify: scripts/verify-evidence.sh 49022216453"
+                  },
+                  {
+                    "href": "https://github.com/moniquecarter/cgep-app-starter/blob/main/.github/workflows/grc-gate.yml",
+                    "rel": "reference",
+                    "text": "Policy gate pipeline"
+                  },
+                  {
+                    "href": "https://github.com/moniquecarter/cgep-app-starter/blob/main/RISK-ACCEPTANCES.md",
+                    "rel": "reference",
+                    "text": "Risk acceptances"
+                  }
+                ]
+              },
+              {
+                "uuid": "aa026bb2-4032-46a3-8889-2dada53a90c7",
+                "control-id": "hipaa-164.316-b-2-i",
+                "description": "Evidence objects are retained under Object Lock for 90 days and logs for 365 days. Partial: HIPAA requires 6 years for required documentation; 90 days fits this 30-day sandbox and its review window. Production: COMPLIANCE mode with 6-year retention in a separate evidence account.",
+                "props": [
+                  {
+                    "name": "implementation-status",
+                    "value": "partial"
+                  },
+                  {
+                    "name": "hipaa-citation",
+                    "value": "164.316(b)(2)(i)"
+                  },
+                  {
+                    "name": "terraform-resource",
+                    "value": "aws_s3_bucket_object_lock_configuration.vault"
+                  },
+                  {
+                    "name": "nist-800-53-rev5",
+                    "value": "au-11"
+                  }
+                ],
+                "links": [
+                  {
+                    "href": "s3://acme-health-intake-evidence-vault-f2492a66/runs/49022216453/evidence-49022216453-3cea6bba30cc08ba2ce89eefc93d7a0e89693192.tar.gz",
+                    "rel": "evidence",
+                    "text": "Signed evidence bundle from grc-gate run 49022216453 on main (commit 3cea6bb): plan.json, Conftest HIPAA gate results, apply summary, smoke test. Verify: scripts/verify-evidence.sh 49022216453"
+                  },
+                  {
+                    "href": "https://github.com/moniquecarter/cgep-app-starter/blob/main/terraform/evidence-vault.tf",
+                    "rel": "reference",
+                    "text": "Retention settings"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

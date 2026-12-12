@@ -19,3 +19,7 @@ evidence/
 # Terraform plan JSON: contains account details, never commit
 plan.json
 *.plan.json
+
+# Trestle working files
+oscal/.trestle/cache/
+oscal/dist/
