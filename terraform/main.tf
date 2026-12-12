@@ -55,11 +55,13 @@ resource "aws_vpc" "main" {
 }
 
 resource "aws_subnet" "public" {
-  count                   = 2
-  vpc_id                  = aws_vpc.main.id
-  cidr_block              = "10.42.${count.index}.0/24"
-  availability_zone       = data.aws_availability_zones.available.names[count.index]
-  map_public_ip_on_launch = true
+  count             = 2
+  vpc_id            = aws_vpc.main.id
+  cidr_block        = "10.42.${count.index}.0/24"
+  availability_zone = data.aws_availability_zones.available.names[count.index]
+  # HIPAA 164.312(e)(1) · Prowler AWS-0164: nothing in these subnets gets a
+  # public IP by default. Nothing runs here today; this keeps it that way.
+  map_public_ip_on_launch = false
 
   tags = { Name = "${local.name_prefix}-public-${count.index}" }
 }
@@ -111,8 +113,20 @@ resource "aws_dynamodb_table" "intake" {
     type = "S"
   }
 
-  # No server_side_encryption block. Defaults to AWS-owned key.
-  # GAP-02: capstone learner expected to add this with a customer-owned key.
+  # GAP-02 (closed) · HIPAA 164.312(a)(2)(iv) · Prowler AWS-0025
+  # Encrypt the submissions table with Acme's customer-managed key
+  # (kms.tf) instead of the AWS-owned default.
+  server_side_encryption {
+    enabled     = true
+    kms_key_arn = aws_kms_key.phi.arn
+  }
+
+  # HIPAA 164.308(a)(7) Contingency Plan · Prowler AWS-0024
+  # Point-in-time recovery: restore the table to any second in the last
+  # 35 days after an accidental or malicious overwrite.
+  point_in_time_recovery {
+    enabled = true
+  }
 }
 
 ######################################################################
@@ -128,6 +142,9 @@ resource "aws_dynamodb_table" "intake" {
 # The "gaps" here are real residual gaps once those defaults are in place.
 ######################################################################
 
+# Accepted: RA-002 (RISK-ACCEPTANCES.md). Access to this bucket is logged by
+# CloudTrail data events, which the scanner cannot see. Expires = review date.
+#trivy:ignore:AWS-0089:exp:2027-03-12
 resource "aws_s3_bucket" "uploads" {
   bucket = "${local.name_prefix}-uploads-${local.suffix}"
 }
@@ -163,11 +180,16 @@ resource "aws_iam_role" "lambda" {
 }
 
 resource "aws_iam_role_policy_attachment" "lambda_basic" {
-  role       = aws_iam_role.lambda.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+  role = aws_iam_role.lambda.name
+  # GAP-05: a Lambda in a VPC needs to manage its network interfaces. The
+  # VPC access role is the basic role (CloudWatch Logs) plus those ENI calls.
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
-# GAP-07: deliberately broad permissions on the workload data stores.
+# GAP-07 (closed) · HIPAA 164.312(a)(1) Access Control · Prowler AWS-0345
+# Least privilege: exactly the calls handler.py makes (put_item,
+# put_object), the DLQ write, and use of Acme's key only through S3,
+# DynamoDB and SQS. Was dynamodb:* and s3:*.
 resource "aws_iam_role_policy" "lambda_inline" {
   name = "intake-data-access"
   role = aws_iam_role.lambda.id
@@ -176,19 +198,45 @@ resource "aws_iam_role_policy" "lambda_inline" {
     Version = "2012-10-17"
     Statement = [
       {
+        Sid      = "WriteSubmissions"
         Effect   = "Allow"
-        Action   = "dynamodb:*"
+        Action   = "dynamodb:PutItem"
         Resource = aws_dynamodb_table.intake.arn
       },
       {
+        Sid      = "WriteUploads"
         Effect   = "Allow"
-        Action   = "s3:*"
-        Resource = ["${aws_s3_bucket.uploads.arn}", "${aws_s3_bucket.uploads.arn}/*"]
+        Action   = "s3:PutObject"
+        Resource = "${aws_s3_bucket.uploads.arn}/uploads/*"
+      },
+      {
+        Sid      = "SendToDeadLetterQueue"
+        Effect   = "Allow"
+        Action   = "sqs:SendMessage"
+        Resource = aws_sqs_queue.intake_dlq.arn
+      },
+      {
+        Sid      = "UsePhiKeyViaDataServices"
+        Effect   = "Allow"
+        Action   = ["kms:GenerateDataKey", "kms:Decrypt"]
+        Resource = aws_kms_key.phi.arn
+        Condition = {
+          StringEquals = {
+            "kms:ViaService" = [
+              "s3.${var.aws_region}.amazonaws.com",
+              "dynamodb.${var.aws_region}.amazonaws.com",
+              "sqs.${var.aws_region}.amazonaws.com"
+            ]
+          }
+        }
       }
     ]
   })
 }
 
+# Accepted: RA-001 (RISK-ACCEPTANCES.md). X-Ray from inside the VPC needs a
+# paid interface endpoint. Expires = review date.
+#trivy:ignore:AWS-0066:exp:2027-03-12
 resource "aws_lambda_function" "intake" {
   function_name    = "${local.name_prefix}-handler-${local.suffix}"
   role             = aws_iam_role.lambda.arn
@@ -205,8 +253,23 @@ resource "aws_lambda_function" "intake" {
     }
   }
 
-  # GAP-05: no vpc_config block. Learner expected to add one referencing
-  # aws_subnet.private[*] and a hardened security group.
+  # GAP-05 (closed) · HIPAA 164.312(e)(1) · network pieces in hardening-lambda.tf
+  vpc_config {
+    subnet_ids         = aws_subnet.private[*].id
+    security_group_ids = [aws_security_group.lambda.id]
+  }
+
+  # GAP-06 (closed, except X-Ray: accepted, see RISK-ACCEPTANCES.md)
+  # A ceiling on parallel executions limits cost and blast radius under abuse.
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
+
+  dead_letter_config {
+    target_arn = aws_sqs_queue.intake_dlq.arn
+  }
+
+  # The log group must exist (encrypted, with retention) before the first
+  # invocation, or Lambda creates its own unencrypted one.
+  depends_on = [aws_cloudwatch_log_group.lambda]
 }
 
 ######################################################################
@@ -237,7 +300,32 @@ resource "aws_apigatewayv2_stage" "default" {
   api_id      = aws_apigatewayv2_api.intake.id
   name        = "$default"
   auto_deploy = true
-  # GAP-08: no access_log_settings. Learner expected to wire CloudWatch logs.
+
+  # GAP-08 (closed, except WAF: not supported on HTTP APIs, see WRITEUP)
+  # HIPAA 164.312(b) Audit Controls · Prowler AWS-0001
+  # One JSON line per request: who called, when, from where, with what result.
+  # The request body (PHI) is never logged.
+  access_log_settings {
+    destination_arn = aws_cloudwatch_log_group.api_access.arn
+    format = jsonencode({
+      requestId      = "$context.requestId"
+      requestTime    = "$context.requestTime"
+      sourceIp       = "$context.identity.sourceIp"
+      userAgent      = "$context.identity.userAgent"
+      httpMethod     = "$context.httpMethod"
+      routeKey       = "$context.routeKey"
+      status         = "$context.status"
+      responseLength = "$context.responseLength"
+      latencyMs      = "$context.responseLatency"
+      integrationErr = "$context.integrationErrorMessage"
+    })
+  }
+
+  # Throttling: caps abuse and cost before requests reach the Lambda.
+  default_route_settings {
+    throttling_rate_limit  = 10 # requests per second, steady state
+    throttling_burst_limit = 20
+  }
 }
 
 resource "aws_lambda_permission" "apigw" {
