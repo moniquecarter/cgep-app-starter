@@ -24,20 +24,32 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "uploads" {
 # GAP-03 · HIPAA 164.312(e)(1) Transmission Security
 # Refuse any request that doesn't use TLS. (Prowler does not check this;
 # a Rego policy will.)
+# Written as an aws_iam_policy_document so the statements are constants in
+# the plan, even before the bucket exists. The OPA TLS-only policy
+# (policies/hipaa_312e1_s3_tls_only.rego) reads them there.
+data "aws_iam_policy_document" "uploads_tls_only" {
+  statement {
+    sid       = "DenyInsecureTransport"
+    effect    = "Deny"
+    actions   = ["s3:*"]
+    resources = [aws_s3_bucket.uploads.arn, "${aws_s3_bucket.uploads.arn}/*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
 resource "aws_s3_bucket_policy" "uploads_tls_only" {
   bucket = aws_s3_bucket.uploads.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Sid       = "DenyInsecureTransport"
-      Effect    = "Deny"
-      Principal = "*"
-      Action    = "s3:*"
-      Resource  = [aws_s3_bucket.uploads.arn, "${aws_s3_bucket.uploads.arn}/*"]
-      Condition = { Bool = { "aws:SecureTransport" = "false" } }
-    }]
-  })
+  policy = data.aws_iam_policy_document.uploads_tls_only.json
 
   # The public-access block must exist first, or S3 can reject the policy.
   depends_on = [aws_s3_bucket_public_access_block.uploads]

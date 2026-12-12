@@ -47,20 +47,23 @@ resource "aws_iam_role" "vpc_flow" {
   })
 }
 
-resource "aws_iam_role_policy" "vpc_flow" {
-  name = "write-flow-logs"
-  role = aws_iam_role.vpc_flow.id
+# Written as an aws_iam_policy_document so the actions are constants in the
+# plan, even before the referenced resources exist. The OPA least-privilege
+# policy (policies/hipaa_312a1_iam_least_privilege.rego) reads them there.
+data "aws_iam_policy_document" "vpc_flow" {
+  statement {
+    effect = "Allow"
+    actions = [
+      "logs:CreateLogStream",
+      "logs:PutLogEvents",
+      "logs:DescribeLogStreams",
+    ]
+    resources = ["${aws_cloudwatch_log_group.vpc_flow.arn}:*"]
+  }
+}
 
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Action = [
-        "logs:CreateLogStream",
-        "logs:PutLogEvents",
-        "logs:DescribeLogStreams"
-      ]
-      Resource = "${aws_cloudwatch_log_group.vpc_flow.arn}:*"
-    }]
-  })
+resource "aws_iam_role_policy" "vpc_flow" {
+  name   = "write-flow-logs"
+  role   = aws_iam_role.vpc_flow.id
+  policy = data.aws_iam_policy_document.vpc_flow.json
 }

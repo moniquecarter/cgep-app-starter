@@ -15,3 +15,7 @@ terraform/lambda/handler.zip
 # Local
 evidence/
 .DS_Store
+
+# Terraform plan JSON: contains account details, never commit
+plan.json
+*.plan.json
