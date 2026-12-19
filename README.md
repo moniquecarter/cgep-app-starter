@@ -1,3 +1,5 @@
+https://github.com/user-attachments/assets/43eeff00-be4a-4aeb-8b50-4a4b6fb79e9b
+
 # Acme Health intake API: HIPAA-governed
 
 CGE-P capstone. A fork of [`cgep-app-starter`](https://github.com/GRCEngClub/cgep-app-starter)
